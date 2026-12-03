@@ -26,6 +26,7 @@ void    ui_text_right(const char *text, float right, float y, float size, Color 
 Vector2 ui_measure(const char *text, float size, TextStyle style);
 /* Texte avec retour à la ligne automatique ; retourne la hauteur occupée. */
 float   ui_text_wrapped(const char *text, float x, float y, float width, float size, Color color);
+float   ui_wrapped_height(const char *text, float width, float size);
 
 /* En-tête de section façon "01  CLIENTS" */
 void    ui_section(const char *number, const char *title, float x, float y);

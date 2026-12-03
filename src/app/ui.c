@@ -143,7 +143,7 @@ void ui_text_right(const char *text, float right, float y, float size, Color col
     ui_text(text, right - m.x, y, size, color, style);
 }
 
-float ui_text_wrapped(const char *text, float x, float y, float width, float size, Color color) {
+static float wrap(const char *text, float x, float y, float width, float size, Color color, bool draw) {
     char source[1024];
     char line[256] = { 0 };
     char word[128];
@@ -170,7 +170,7 @@ float ui_text_wrapped(const char *text, float x, float y, float width, float siz
             snprintf(candidate, sizeof(candidate), "%s %s", line, word);
         }
         if (line[0] != '\0' && ui_measure(candidate, size, TXT_SANS).x > width) {
-            ui_text(line, x, cy, size, color, TXT_SANS);
+            if (draw) ui_text(line, x, cy, size, color, TXT_SANS);
             cy += line_h;
             snprintf(line, sizeof(line), "%s", word);
         } else {
@@ -178,10 +178,18 @@ float ui_text_wrapped(const char *text, float x, float y, float width, float siz
         }
     }
     if (line[0] != '\0') {
-        ui_text(line, x, cy, size, color, TXT_SANS);
+        if (draw) ui_text(line, x, cy, size, color, TXT_SANS);
         cy += line_h;
     }
     return cy - y;
+}
+
+float ui_text_wrapped(const char *text, float x, float y, float width, float size, Color color) {
+    return wrap(text, x, y, width, size, color, true);
+}
+
+float ui_wrapped_height(const char *text, float width, float size) {
+    return wrap(text, 0.0f, 0.0f, width, size, BLANK, false);
 }
 
 void ui_section(const char *number, const char *title, float x, float y) {
