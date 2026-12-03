@@ -6,6 +6,7 @@
 #   make web        compile la version navigateur  -> build/web/index.html
 #   make serve      sert la version web sur http://localhost:8123 (PORT=... pour changer)
 #   make shots      régénère les captures d'écran du README
+#   make gif        enregistre la démo animée du README (nécessite Pillow)
 #   make clean      supprime build/
 
 CC       ?= cc
@@ -41,7 +42,7 @@ RAYLIB_WEB_LIB := $(RAYLIB_DIR)/src/libraylib.web.a
 WEB_DIR        := $(BUILD)/web
 PORT           ?= 8123
 
-.PHONY: all run test web serve shots clean
+.PHONY: all run test web serve shots gif clean
 
 all: $(TARGET)
 
@@ -83,6 +84,11 @@ serve: web
 shots: $(TARGET)
 	mkdir -p docs
 	for s in menu play xray help over settings; do (cd docs && ../$(TARGET) --shot $$s.png --scene $$s) || exit 1; done
+
+gif: $(TARGET)
+	rm -rf $(BUILD)/gif && mkdir -p $(BUILD)/gif
+	./$(TARGET) --record $(BUILD)/gif --frames 150 --fps 15 --seconds 12
+	python3 tools/make_gif.py $(BUILD)/gif docs/demo.gif --width 800 --fps 15
 
 clean:
 	rm -rf $(BUILD)

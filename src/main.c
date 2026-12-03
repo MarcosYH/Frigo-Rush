@@ -5,6 +5,9 @@
  *   --shot fichier.png   simule une partie puis enregistre une capture et quitte
  *   --scene menu|play|xray|help|over|settings   écran à capturer (défaut : play)
  *   --seconds N          durée simulée avant la capture (défaut : 26)
+ *   --window LxH         taille de la fenêtre (ex. 1200x630 pour l'aperçu de partage)
+ *   --record dossier     enregistre une démo jouée par un bot, image par image
+ *   --frames N --fps F   longueur et cadence de l'enregistrement (défaut : 150 à 15 i/s)
  */
 
 #include <math.h>
@@ -37,9 +40,27 @@ static const char *g_shot_file = NULL;
 static const char *g_shot_scene = "play";
 static float g_shot_seconds = 26.0f;
 static int g_shot_frames = 0;
-/* Mode capture d'écran : son coupé, rien n'est sauvegardé. */
+static int g_window_w = VIRTUAL_W;
+static int g_window_h = VIRTUAL_H;
+
+static const char *g_record_dir = NULL;
+static int g_record_frames = 150;
+static float g_record_fps = 15.0f;
+static int g_record_index = -2;       /* deux images de chauffe avant d'enregistrer */
+
+/* Curseur du bot pendant l'enregistrement de la démo. */
+typedef enum { BOT_IDLE, BOT_STOCK, BOT_SERVE } BotAction;
+typedef struct {
+    Vector2 pos, from, to;
+    float t, wait, click;
+    BotAction action;
+    int slot;
+} BotCursor;
+static BotCursor g_bot = { { 700, 420 }, { 700, 420 }, { 700, 420 }, 1.0f, 0.4f, 0.0f, BOT_IDLE, -1 };
+
+/* Mode capture (captures d'écran ou démo) : son coupé, rien n'est sauvegardé. */
 static bool capture_mode(void) {
-    return g_shot_file != NULL;
+    return g_shot_file != NULL || g_record_dir != NULL;
 }
 
 /* ---------------------------------------------------------------------------
@@ -438,6 +459,87 @@ static void update_animations(float dt) {
     }
 }
 
+/* ---------------------------------------------------------------------------
+ * Démo enregistrée : un bot joue en déplaçant un vrai curseur à l'écran
+ * ------------------------------------------------------------------------- */
+
+static void bot_pick_action(void) {
+    const Game *g = &g_app.game;
+    bool can_stock = !rq_is_empty(&g->belt) && ph_count(&g->fridge) < FRIDGE_SLOTS;
+    int slot, serve = -1;
+    g_bot.action = BOT_IDLE;
+    for (slot = 0; slot < FRIDGE_SLOTS; slot++) {
+        const Product *p = game_product_in_slot(g, slot);
+        if (p != NULL && game_is_wanted(g, p->kind) && game_is_most_urgent_of_kind(g, p)) {
+            serve = slot;
+            break;
+        }
+    }
+    /* on garde un frigo bien rempli (plus parlant à l'écran), sauf si le client s'impatiente */
+    if (can_stock && (serve < 0 || ph_count(&g->fridge) < 7)) {
+        g_bot.action = BOT_STOCK;
+        g_bot.to = play_belt_center();
+    } else if (serve >= 0) {
+        g_bot.action = BOT_SERVE;
+        g_bot.slot = serve;
+        g_bot.to = play_slot_center(serve);
+    }
+    if (g_bot.action == BOT_IDLE) {
+        g_bot.to = (Vector2){ 640 + 60 * sinf(g_app.clock), 330 };
+    }
+    g_bot.from = g_bot.pos;
+    g_bot.t = 0.0f;
+}
+
+static void bot_update(float dt) {
+    float k;
+    if (g_app.screen != SCREEN_PLAY || !g_app.has_game) return;
+    g_bot.click = fmaxf(0.0f, g_bot.click - dt * 3.0f);
+    if (g_bot.wait > 0.0f) {
+        g_bot.wait -= dt;
+    } else if (g_bot.t >= 1.0f) {
+        bot_pick_action();
+    } else {
+        g_bot.t = fminf(1.0f, g_bot.t + dt / 0.45f);
+        k = g_bot.t * g_bot.t * (3.0f - 2.0f * g_bot.t);          /* départ et arrivée en douceur */
+        g_bot.pos = (Vector2){ g_bot.from.x + (g_bot.to.x - g_bot.from.x) * k,
+                               g_bot.from.y + (g_bot.to.y - g_bot.from.y) * k };
+        if (g_bot.t >= 1.0f) {
+            if (g_bot.action == BOT_SERVE) game_use_slot(&g_app.game, g_bot.slot);
+            if (g_bot.action == BOT_STOCK) game_stock_next(&g_app.game);
+            if (g_bot.action != BOT_IDLE) g_bot.click = 1.0f;
+            g_bot.wait = g_bot.action == BOT_IDLE ? 0.1f : 0.3f;
+        }
+    }
+    g_app.mouse = g_bot.pos;
+    /* au milieu de la démo, on ouvre la vue "sous le capot" */
+    if (g_record_index == g_record_frames * 11 / 20 && !g_app.xray) {
+        g_app.xray = true;
+        fx_text((Vector2){ 1086, 56 }, "TAB", 18, true);
+    }
+}
+
+static void draw_bot_cursor(void) {
+    Vector2 p = g_bot.pos;
+    Vector2 tip[7] = {
+        { 0, 0 }, { 0, 21 }, { 5, 16 }, { 9, 25 }, { 12, 24 }, { 8, 15 }, { 15, 15 }
+    };
+    int i;
+    if (g_app.screen != SCREEN_PLAY) return;
+    if (g_bot.click > 0.0f) {
+        float r = 10.0f + 18.0f * (1.0f - g_bot.click);
+        DrawRing(p, r, r + 2.5f, 0, 360, 32, Fade(COL_INK, g_bot.click));
+    }
+    for (i = 0; i < 7; i++) tip[i] = (Vector2){ p.x + tip[i].x, p.y + tip[i].y };
+    /* flèche noire cernée de blanc */
+    for (i = 0; i < 7; i++) {
+        DrawLineEx(tip[i], tip[(i + 1) % 7], 4.0f, COL_WHITE);
+    }
+    DrawTriangle(tip[0], tip[1], tip[6], COL_INK);
+    DrawTriangle(tip[2], tip[3], tip[5], COL_INK);
+    DrawTriangle(tip[3], tip[4], tip[5], COL_INK);
+}
+
 static void draw_frame(void) {
     UiAction action = ACTION_NONE;
     bool game_behind = g_app.has_game
@@ -470,11 +572,16 @@ static void draw_frame(void) {
         default:           break;
     }
     fx_draw_alert();
+    if (g_record_dir != NULL) draw_bot_cursor();
     EndMode2D();
     EndBlendMode();
     if (g_shot_file != NULL && ++g_shot_frames == 4) {
         TakeScreenshot(g_shot_file);
         g_quit = true;
+    }
+    if (g_record_dir != NULL && ++g_record_index >= 0) {
+        TakeScreenshot(TextFormat("%s/frame_%04d.png", g_record_dir, g_record_index));
+        if (g_record_index + 1 >= g_record_frames) g_quit = true;
     }
     EndDrawing();
     apply_action(action);
@@ -498,7 +605,7 @@ static void web_fit_canvas(void) {
 #endif
 
 static void frame(void) {
-    float dt = fminf(GetFrameTime(), 0.1f);
+    float dt = g_record_dir != NULL ? 1.0f / g_record_fps : fminf(GetFrameTime(), 0.1f);
 #if defined(PLATFORM_WEB)
     web_fit_canvas();
 #endif
@@ -508,7 +615,11 @@ static void frame(void) {
     ui_set_pixel_scale(g_camera.zoom);
     g_app.mouse = GetScreenToWorld2D(mouse_in_pixels(), g_camera);
 
-    handle_keys();
+    if (g_record_dir != NULL) {
+        bot_update(dt);
+    } else {
+        handle_keys();
+    }
     if (g_app.screen == SCREEN_PLAY && g_app.has_game) {
         game_update(&g_app.game, dt * tutorial_time_scale(&g_app));
     }
@@ -587,6 +698,15 @@ static void parse_args(int argc, char **argv) {
         if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc) g_shot_file = argv[++i];
         else if (strcmp(argv[i], "--scene") == 0 && i + 1 < argc) g_shot_scene = argv[++i];
         else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) g_shot_seconds = (float)atof(argv[++i]);
+        else if (strcmp(argv[i], "--record") == 0 && i + 1 < argc) g_record_dir = argv[++i];
+        else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) g_record_frames = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--fps") == 0 && i + 1 < argc) g_record_fps = (float)atof(argv[++i]);
+        else if (strcmp(argv[i], "--window") == 0 && i + 1 < argc) {
+            if (sscanf(argv[++i], "%dx%d", &g_window_w, &g_window_h) != 2 || g_window_w < 320 || g_window_h < 180) {
+                g_window_w = VIRTUAL_W;
+                g_window_h = VIRTUAL_H;
+            }
+        }
     }
 }
 
@@ -603,7 +723,7 @@ int main(int argc, char **argv) {
 #endif
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(flags);
-    InitWindow(VIRTUAL_W, VIRTUAL_H, "Frigo Rush");
+    InitWindow(g_window_w, g_window_h, "Frigo Rush");
     SetWindowMinSize(640, 360);
     SetExitKey(KEY_NULL);
 
