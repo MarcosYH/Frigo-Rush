@@ -34,6 +34,8 @@ typedef struct {
     Screen help_return;      /* écran auquel revenir en quittant l'aide */
     Screen settings_return;  /* idem pour les paramètres */
     bool settings_dirty;     /* paramètres modifiés, à sauvegarder */
+    int tut_step;            /* étape du tutoriel en cours, 0 = aucun */
+    bool tut_done;           /* tutoriel déjà vu (sauvegardé) */
     Game game;
     bool has_game;
     bool xray;               /* mode "sous le capot" */

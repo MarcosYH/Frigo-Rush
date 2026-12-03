@@ -20,6 +20,7 @@
 #include "app/fx.h"
 #include "app/music.h"
 #include "app/theme.h"
+#include "app/tutorial.h"
 #include "app/ui.h"
 
 #if defined(PLATFORM_WEB)
@@ -36,6 +37,10 @@ static const char *g_shot_file = NULL;
 static const char *g_shot_scene = "play";
 static float g_shot_seconds = 26.0f;
 static int g_shot_frames = 0;
+/* Mode capture d'écran : son coupé, rien n'est sauvegardé. */
+static bool capture_mode(void) {
+    return g_shot_file != NULL;
+}
 
 /* ---------------------------------------------------------------------------
  * Sauvegarde du meilleur score
@@ -107,19 +112,22 @@ static void save_settings_text(const char *text) {
 #endif
 
 static void load_settings(void) {
-    int track = 0, muted = 0;
+    int track = 0, muted = 0, tutorial = 0;
     float music = 0.6f, sfx = 0.8f;
-    if (sscanf(load_settings_text(), "%d %f %f %d", &track, &music, &sfx, &muted) == 4) {
+    int n = sscanf(load_settings_text(), "%d %f %f %d %d", &track, &music, &sfx, &muted, &tutorial);
+    if (n >= 4) {
         music_set_track(track);
         music_set_volume(music);
         audio_set_sfx_volume(sfx);
         audio_set_muted(muted != 0);
     }
+    g_app.tut_done = n == 5 && tutorial != 0;
 }
 
 static void save_settings(void) {
-    save_settings_text(TextFormat("%d %.2f %.2f %d", music_track(), music_volume(),
-                                  audio_sfx_volume(), audio_is_muted() ? 1 : 0));
+    if (capture_mode()) return;
+    save_settings_text(TextFormat("%d %.2f %.2f %d %d", music_track(), music_volume(),
+                                  audio_sfx_volume(), audio_is_muted() ? 1 : 0, g_app.tut_done ? 1 : 0));
     g_app.settings_dirty = false;
 }
 
@@ -162,7 +170,9 @@ static void start_game(uint32_t seed) {
     g_app.display_score = 0.0f;
     g_app.new_best = false;
     g_app.screen = SCREEN_PLAY;
+    g_app.xray = false;
     fx_reset();
+    tutorial_begin(&g_app);
 }
 
 static uint32_t fresh_seed(void) {
@@ -184,6 +194,7 @@ static void handle_events(void) {
     GameEvent ev;
     while (g_app.has_game && game_poll_event(&g_app.game, &ev)) {
         Vector2 at = ev.slot >= 0 ? play_slot_center(ev.slot) : play_fridge_header();
+        tutorial_on_event(&g_app, ev.type);
         switch (ev.type) {
             case EV_STOCKED:
                 fx_burst(at, 12, 140);
@@ -354,11 +365,15 @@ static void handle_keys(void) {
             if (IsKeyPressed(KEY_TAB)) {
                 g_app.xray = !g_app.xray;
                 audio_play(SFX_CLICK);
+                if (g_app.xray) tutorial_on_xray(&g_app);
+            }
+            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+                tutorial_next(&g_app);
             }
             if (IsKeyPressed(KEY_SPACE)) {
                 game_stock_next(&g_app.game);
             }
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !tutorial_hit(&g_app, g_app.mouse)) {
                 int slot = play_slot_at(g_app.mouse);
                 if (slot >= 0 && game_product_in_slot(&g_app.game, slot) != NULL) {
                     game_use_slot(&g_app.game, slot);
@@ -443,6 +458,7 @@ static void draw_frame(void) {
     if (game_behind) {
         play_draw(&g_app);
         fx_draw();
+        if (g_app.screen == SCREEN_PLAY) tutorial_draw(&g_app);
     }
     switch (g_app.screen) {
         case SCREEN_MENU:  action = screen_menu(&g_app); break;
@@ -494,9 +510,12 @@ static void frame(void) {
 
     handle_keys();
     if (g_app.screen == SCREEN_PLAY && g_app.has_game) {
-        game_update(&g_app.game, dt);
+        game_update(&g_app.game, dt * tutorial_time_scale(&g_app));
     }
     handle_events();
+    if (g_app.settings_dirty && g_app.screen != SCREEN_SETTINGS) {
+        save_settings();
+    }
     music_update();
     fx_update(dt);
     update_animations(dt);
@@ -511,6 +530,20 @@ static void frame(void) {
 /* Prépare l'état demandé par --shot avant la première image. */
 static void prepare_shot(void) {
     float t;
+    if (strncmp(g_shot_scene, "tutorial", 8) == 0) {        /* tutorial1 .. tutorial4 */
+        int step = atoi(g_shot_scene + 8);
+        g_app.tut_done = false;
+        start_game(2026);
+        for (t = 0.0f; t < 2.0f + (step >= 2 ? 6.0f : 0.0f); t += 1.0f / 60.0f) {
+            game_update(&g_app.game, 1.0f / 60.0f * tutorial_time_scale(&g_app));
+            if (step >= 2 && fmodf(t, 0.8f) < 1.0f / 60.0f) game_stock_next(&g_app.game);
+        }
+        while (game_poll_event(&g_app.game, &(GameEvent){ 0 })) {
+        }
+        g_app.tut_step = step >= 1 && step <= 4 ? step : 1;
+        g_app.mouse = (Vector2){ -100, -100 };
+        return;
+    }
     start_game(2026);
     for (t = 0.0f; t < g_shot_seconds; t += 1.0f / 60.0f) {
         game_update(&g_app.game, 1.0f / 60.0f);
@@ -566,7 +599,7 @@ int main(int argc, char **argv) {
     flags |= FLAG_WINDOW_RESIZABLE;
     /* Pas de HighDPI pour les captures : TakeScreenshot de raylib appliquerait
      * l'échelle deux fois et l'image ferait 4x la taille. */
-    if (g_shot_file == NULL) flags |= FLAG_WINDOW_HIGHDPI;
+    if (!capture_mode()) flags |= FLAG_WINDOW_HIGHDPI;
 #endif
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(flags);
@@ -580,15 +613,16 @@ int main(int argc, char **argv) {
     }
     audio_init();
     load_settings();
-    if (g_shot_file != NULL) {
+    if (capture_mode()) {
         audio_set_muted(true);
+        g_app.tut_done = true;
     }
     music_init();
     g_app.screen = SCREEN_MENU;
     g_app.best_score = load_best();
     g_app.hover_slot = -1;
     g_app.hover_node = -1;
-    if (g_shot_file != NULL) {
+    if (capture_mode()) {
         prepare_shot();
     }
 

@@ -302,6 +302,12 @@ UiAction screen_settings(App *a) {
         ui_text("tout le son est coupé · M pour le remettre", 330, 580, 12, COL_INK, TXT_MONO_BOLD);
     }
 
-    if (ui_button((Rectangle){ 540, 608, 200, 50 }, "Retour", "ÉCHAP", a->mouse, true)) action = ACTION_BACK;
+    if (ui_button((Rectangle){ 330, 608, 260, 50 }, a->tut_done ? "Revoir le tutoriel" : "Tutoriel réactivé",
+                  NULL, a->mouse, false) && a->tut_done) {
+        a->tut_done = false;                          /* il se relancera à la prochaine partie */
+        a->settings_dirty = true;
+        audio_play(SFX_CLICK);
+    }
+    if (ui_button((Rectangle){ 750, 608, 200, 50 }, "Retour", "ÉCHAP", a->mouse, true)) action = ACTION_BACK;
     return action;
 }
