@@ -14,7 +14,8 @@ typedef enum {
     SCREEN_HELP,
     SCREEN_PLAY,
     SCREEN_PAUSE,
-    SCREEN_OVER
+    SCREEN_OVER,
+    SCREEN_SETTINGS
 } Screen;
 
 typedef enum {
@@ -24,12 +25,15 @@ typedef enum {
     ACTION_BACK,
     ACTION_RESUME,
     ACTION_MENU,
+    ACTION_SETTINGS,
     ACTION_TOGGLE_SOUND
 } UiAction;
 
 typedef struct {
     Screen screen;
     Screen help_return;      /* écran auquel revenir en quittant l'aide */
+    Screen settings_return;  /* idem pour les paramètres */
+    bool settings_dirty;     /* paramètres modifiés, à sauvegarder */
     Game game;
     bool has_game;
     bool xray;               /* mode "sous le capot" */
@@ -65,5 +69,6 @@ UiAction screen_menu(App *app);
 UiAction screen_help(App *app);
 UiAction screen_pause(App *app);
 UiAction screen_over(App *app);
+UiAction screen_settings(App *app);
 
 #endif

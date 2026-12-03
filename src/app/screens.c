@@ -5,6 +5,7 @@
 #include "app/app.h"
 #include "app/audio.h"
 #include "app/icons.h"
+#include "app/music.h"
 #include "app/theme.h"
 #include "app/ui.h"
 
@@ -97,8 +98,7 @@ UiAction screen_menu(App *a) {
 
     if (ui_button((Rectangle){ 110, 490, 200, 52 }, "Jouer", "ENTRÉE", a->mouse, true)) action = ACTION_PLAY;
     if (ui_button((Rectangle){ 322, 490, 230, 52 }, "Comment jouer", "H", a->mouse, false)) action = ACTION_HELP;
-    if (ui_button((Rectangle){ 110, 554, 200, 40 }, audio_is_muted() ? "Son coupé" : "Son activé", "M",
-                  a->mouse, false)) action = ACTION_TOGGLE_SOUND;
+    if (ui_button((Rectangle){ 110, 554, 200, 40 }, "Paramètres", "S", a->mouse, false)) action = ACTION_SETTINGS;
     if (a->best_score > 0) {
         ui_text("MEILLEUR SCORE", 340, 566, 11, COL_GRAY, TXT_MONO);
         ui_text(TextFormat("%06d", a->best_score), 456, 562, 18, COL_INK, TXT_MONO_BOLD);
@@ -163,15 +163,16 @@ UiAction screen_help(App *a) {
 
 UiAction screen_pause(App *a) {
     UiAction action = ACTION_NONE;
-    Rectangle card = { 440, 196, 400, 328 };
+    Rectangle card = { 440, 166, 400, 388 };
 
     veil();
     ui_panel(card);
-    ui_text_centered("EN PAUSE", VIRTUAL_W * 0.5f, 224, 12, COL_GRAY, TXT_MONO);
-    ui_text_centered("Pause", VIRTUAL_W * 0.5f, 240, 44, COL_INK, TXT_BOLD);
-    if (ui_button((Rectangle){ 500, 320, 280, 52 }, "Reprendre", "P", a->mouse, true)) action = ACTION_RESUME;
-    if (ui_button((Rectangle){ 500, 384, 280, 48 }, "Comment jouer", "H", a->mouse, false)) action = ACTION_HELP;
-    if (ui_button((Rectangle){ 500, 444, 280, 48 }, "Menu principal", "Q", a->mouse, false)) action = ACTION_MENU;
+    ui_text_centered("EN PAUSE", VIRTUAL_W * 0.5f, 194, 12, COL_GRAY, TXT_MONO);
+    ui_text_centered("Pause", VIRTUAL_W * 0.5f, 210, 44, COL_INK, TXT_BOLD);
+    if (ui_button((Rectangle){ 500, 290, 280, 52 }, "Reprendre", "P", a->mouse, true)) action = ACTION_RESUME;
+    if (ui_button((Rectangle){ 500, 354, 280, 48 }, "Paramètres", "S", a->mouse, false)) action = ACTION_SETTINGS;
+    if (ui_button((Rectangle){ 500, 414, 280, 48 }, "Comment jouer", "H", a->mouse, false)) action = ACTION_HELP;
+    if (ui_button((Rectangle){ 500, 474, 280, 48 }, "Menu principal", "Q", a->mouse, false)) action = ACTION_MENU;
     return action;
 }
 
@@ -211,5 +212,96 @@ UiAction screen_over(App *a) {
 
     if (ui_button((Rectangle){ 420, 570, 214, 56 }, "Rejouer", "ENTRÉE", a->mouse, true)) action = ACTION_PLAY;
     if (ui_button((Rectangle){ 646, 570, 214, 56 }, "Menu", "ÉCHAP", a->mouse, false)) action = ACTION_MENU;
+    return action;
+}
+
+/* ---------------------------------------------------------------------------
+ * Paramètres
+ * ------------------------------------------------------------------------- */
+
+/* Petit égaliseur animé à côté du morceau en cours de lecture. */
+static void equalizer(float x, float y, float t, Color color) {
+    int i;
+    for (i = 0; i < 3; i++) {
+        float h = 4.0f + 10.0f * (0.5f + 0.5f * sinf(t * (5.0f + 2.3f * (float)i) + (float)i * 1.7f));
+        DrawRectangleRec((Rectangle){ x + (float)i * 6.0f, y + 14.0f - h, 4.0f, h }, color);
+    }
+}
+
+static void track_row(App *a, int track, Rectangle r) {
+    bool selected = music_track() == track;
+    bool hover = CheckCollisionPointRec(a->mouse, r);
+    Color fg = selected ? COL_WHITE : COL_INK;
+    Color sub = selected ? Fade(COL_WHITE, 0.65f) : COL_GRAY;
+    float cy = r.y + r.height * 0.5f;
+
+    ui_box(r, 4.0f, selected ? COL_INK : COL_WHITE, hover || selected ? COL_INK : COL_LIGHT, hover ? 1.5f : 1.0f);
+    if (selected) {
+        DrawRectangleRec((Rectangle){ r.x + 18, cy - 5, 10, 10 }, COL_WHITE);
+    } else {
+        DrawRectangleLinesEx((Rectangle){ r.x + 18, cy - 5, 10, 10 }, 1.5f, COL_INK);
+    }
+    ui_text(music_track_name(track), r.x + 44, cy - 10, 17, fg, TXT_BOLD);
+    ui_text(music_track_info(track), r.x + 180, cy - 8, 14, sub, TXT_SANS);
+    if (selected && track != MUSIC_NONE && !audio_is_muted()) {
+        equalizer(r.x + r.width - 40, cy - 8, a->clock, COL_WHITE);
+    }
+    if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !selected) {
+        music_set_track(track);
+        audio_play(SFX_CLICK);
+        a->settings_dirty = true;
+    }
+}
+
+/* Curseur de volume : boutons - / +, barre cliquable et glissable. */
+static float volume_slider(App *a, const char *label, float value, float y) {
+    Rectangle minus = { 470, y, 34, 30 };
+    Rectangle plus = { 856, y, 34, 30 };
+    Rectangle bar = { 520, y + 12, 320, 6 };
+    Rectangle hit = { bar.x - 6, y, bar.width + 12, 30 };
+    float before = value;
+
+    ui_text(label, 330, y + 6, 16, COL_INK, TXT_SANS);
+    if (ui_button(minus, "-", NULL, a->mouse, false)) value -= 0.1f;
+    if (ui_button(plus, "+", NULL, a->mouse, false)) value += 0.1f;
+    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(a->mouse, hit)) {
+        value = (a->mouse.x - bar.x) / bar.width;
+    }
+    value = fminf(1.0f, fmaxf(0.0f, roundf(value * 20.0f) / 20.0f));
+
+    ui_bar(bar, value, COL_INK, COL_LIGHT);
+    DrawRectangleRec((Rectangle){ bar.x + bar.width * value - 3, y + 5, 6, 20 }, COL_INK);
+    ui_text_right(TextFormat("%d %%", (int)(value * 100.0f + 0.5f)), 950, y + 7, 14, COL_INK, TXT_MONO_BOLD);
+    if (value != before) a->settings_dirty = true;
+    return value;
+}
+
+UiAction screen_settings(App *a) {
+    UiAction action = ACTION_NONE;
+    Rectangle card = { 290, 40, 700, 640 };
+    float y = 160;
+    int t;
+
+    veil();
+    ui_panel(card);
+    ui_text("PARAMÈTRES", 330, 66, 12, COL_GRAY, TXT_MONO);
+    ui_text("Son et musique", 328, 80, 32, COL_INK, TXT_BOLD);
+
+    ui_section("01", "MUSIQUE", 330, 140);
+    ui_text_right("← → pour changer", 950, 140, 12, COL_GRAY, TXT_MONO);
+    for (t = 0; t < music_track_count(); t++) {
+        track_row(a, t, (Rectangle){ 330, y, 620, 50 });
+        y += 58;
+    }
+    track_row(a, MUSIC_NONE, (Rectangle){ 330, y, 620, 50 });
+
+    ui_section("02", "VOLUME", 330, 474);
+    music_set_volume(volume_slider(a, "Musique", music_volume(), 498));
+    audio_set_sfx_volume(volume_slider(a, "Effets sonores", audio_sfx_volume(), 540));
+    if (audio_is_muted()) {
+        ui_text("tout le son est coupé · M pour le remettre", 330, 580, 12, COL_INK, TXT_MONO_BOLD);
+    }
+
+    if (ui_button((Rectangle){ 540, 608, 200, 50 }, "Retour", "ÉCHAP", a->mouse, true)) action = ACTION_BACK;
     return action;
 }

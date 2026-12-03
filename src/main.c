@@ -3,7 +3,7 @@
  *
  * Options (utiles pour générer les captures d'écran du README) :
  *   --shot fichier.png   simule une partie puis enregistre une capture et quitte
- *   --scene menu|play|xray|help|over   écran à capturer (défaut : play)
+ *   --scene menu|play|xray|help|over|settings   écran à capturer (défaut : play)
  *   --seconds N          durée simulée avant la capture (défaut : 26)
  */
 
@@ -18,6 +18,7 @@
 #include "app/app.h"
 #include "app/audio.h"
 #include "app/fx.h"
+#include "app/music.h"
 #include "app/theme.h"
 #include "app/ui.h"
 
@@ -70,6 +71,57 @@ static void save_best(int value) {
     SaveFileText(path, TextFormat("%d\n", value));
 }
 #endif
+
+/* ---------------------------------------------------------------------------
+ * Paramètres (musique, volumes, son coupé) : "piste volume_musique volume_effets muet"
+ * ------------------------------------------------------------------------- */
+
+#if defined(PLATFORM_WEB)
+static const char *load_settings_text(void) {
+    return emscripten_run_script_string("localStorage.getItem('frigo_rush_settings') || ''");
+}
+static void save_settings_text(const char *text) {
+    emscripten_run_script(TextFormat("localStorage.setItem('frigo_rush_settings', '%s')", text));
+}
+#else
+static const char *settings_path(void) {
+    return TextFormat("%sfrigo_rush.cfg", GetApplicationDirectory());
+}
+static const char *load_settings_text(void) {
+    static char buffer[128];
+    char path[512];
+    char *text;
+    buffer[0] = '\0';
+    snprintf(path, sizeof(path), "%s", settings_path());
+    if (FileExists(path) && (text = LoadFileText(path)) != NULL) {
+        snprintf(buffer, sizeof(buffer), "%s", text);
+        UnloadFileText(text);
+    }
+    return buffer;
+}
+static void save_settings_text(const char *text) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s", settings_path());
+    SaveFileText(path, text);
+}
+#endif
+
+static void load_settings(void) {
+    int track = 0, muted = 0;
+    float music = 0.6f, sfx = 0.8f;
+    if (sscanf(load_settings_text(), "%d %f %f %d", &track, &music, &sfx, &muted) == 4) {
+        music_set_track(track);
+        music_set_volume(music);
+        audio_set_sfx_volume(sfx);
+        audio_set_muted(muted != 0);
+    }
+}
+
+static void save_settings(void) {
+    save_settings_text(TextFormat("%d %.2f %.2f %d", music_track(), music_volume(),
+                                  audio_sfx_volume(), audio_is_muted() ? 1 : 0));
+    g_app.settings_dirty = false;
+}
 
 static void find_assets(char *out, size_t size) {
     const char *app_dir = GetApplicationDirectory();
@@ -247,6 +299,27 @@ static Vector2 mouse_in_pixels(void) {
     return (Vector2){ m.x * sx, m.y * sy };
 }
 
+static void open_settings(Screen from) {
+    g_app.settings_return = from;
+    g_app.screen = SCREEN_SETTINGS;
+    audio_play(SFX_CLICK);
+}
+
+static void close_settings(void) {
+    g_app.screen = g_app.settings_return;
+    if (g_app.settings_dirty) save_settings();
+}
+
+/* Passe au morceau suivant / précédent ("Aucune" compris). */
+static void cycle_track(int dir) {
+    int n = music_track_count() + 1;
+    int index = music_track() + 1;               /* MUSIC_NONE (-1) devient 0 */
+    index = (index + dir + n) % n;
+    music_set_track(index - 1);
+    audio_play(SFX_CLICK);
+    g_app.settings_dirty = true;
+}
+
 static void open_help(Screen from) {
     g_app.help_return = from;
     g_app.screen = SCREEN_HELP;
@@ -256,11 +329,13 @@ static void open_help(Screen from) {
 static void handle_keys(void) {
     if (IsKeyPressed(KEY_M)) {
         audio_set_muted(!audio_is_muted());
+        save_settings();
     }
     switch (g_app.screen) {
         case SCREEN_MENU:
             if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) start_game(fresh_seed());
             else if (IsKeyPressed(KEY_H)) open_help(SCREEN_MENU);
+            else if (IsKeyPressed(KEY_S)) open_settings(SCREEN_MENU);
 #if !defined(PLATFORM_WEB)
             else if (IsKeyPressed(KEY_ESCAPE)) g_quit = true;
 #endif
@@ -295,7 +370,17 @@ static void handle_keys(void) {
         case SCREEN_PAUSE:
             if (IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER)) g_app.screen = SCREEN_PLAY;
             else if (IsKeyPressed(KEY_H)) open_help(SCREEN_PAUSE);
+            else if (IsKeyPressed(KEY_S)) open_settings(SCREEN_PAUSE);
             else if (IsKeyPressed(KEY_Q)) g_app.screen = SCREEN_MENU;
+            break;
+        case SCREEN_SETTINGS:
+            if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_BACKSPACE) || IsKeyPressed(KEY_S)) {
+                close_settings();
+            } else if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_DOWN)) {
+                cycle_track(1);
+            } else if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_UP)) {
+                cycle_track(-1);
+            }
             break;
         case SCREEN_OVER:
             if (g_over_timer > 0.8f) {
@@ -310,10 +395,14 @@ static void apply_action(UiAction action) {
     switch (action) {
         case ACTION_PLAY:          start_game(fresh_seed()); break;
         case ACTION_HELP:          open_help(g_app.screen); break;
-        case ACTION_BACK:          g_app.screen = g_app.help_return; break;
+        case ACTION_BACK:
+            if (g_app.screen == SCREEN_SETTINGS) close_settings();
+            else g_app.screen = g_app.help_return;
+            break;
+        case ACTION_SETTINGS:      open_settings(g_app.screen); break;
         case ACTION_RESUME:        g_app.screen = SCREEN_PLAY; break;
         case ACTION_MENU:          g_app.screen = SCREEN_MENU; break;
-        case ACTION_TOGGLE_SOUND:  audio_set_muted(!audio_is_muted()); break;
+        case ACTION_TOGGLE_SOUND:  audio_set_muted(!audio_is_muted()); save_settings(); break;
         case ACTION_NONE:
         default:                   break;
     }
@@ -338,7 +427,8 @@ static void draw_frame(void) {
     UiAction action = ACTION_NONE;
     bool game_behind = g_app.has_game
         && (g_app.screen == SCREEN_PLAY || g_app.screen == SCREEN_PAUSE || g_app.screen == SCREEN_OVER
-            || (g_app.screen == SCREEN_HELP && g_app.help_return == SCREEN_PAUSE));
+            || (g_app.screen == SCREEN_HELP && g_app.help_return == SCREEN_PAUSE)
+            || (g_app.screen == SCREEN_SETTINGS && g_app.settings_return == SCREEN_PAUSE));
 
     BeginDrawing();
     ClearBackground(COL_PAPER);
@@ -359,6 +449,7 @@ static void draw_frame(void) {
         case SCREEN_HELP:  action = screen_help(&g_app); break;
         case SCREEN_PAUSE: action = screen_pause(&g_app); break;
         case SCREEN_OVER:  action = screen_over(&g_app); break;
+        case SCREEN_SETTINGS: action = screen_settings(&g_app); break;
         case SCREEN_PLAY:
         default:           break;
     }
@@ -406,6 +497,7 @@ static void frame(void) {
         game_update(&g_app.game, dt);
     }
     handle_events();
+    music_update();
     fx_update(dt);
     update_animations(dt);
     draw_frame();
@@ -445,6 +537,9 @@ static void prepare_shot(void) {
     } else if (strcmp(g_shot_scene, "help") == 0) {
         g_app.screen = SCREEN_HELP;
         g_app.help_return = SCREEN_MENU;
+    } else if (strcmp(g_shot_scene, "settings") == 0) {
+        g_app.screen = SCREEN_SETTINGS;
+        g_app.settings_return = SCREEN_MENU;
     } else if (strcmp(g_shot_scene, "over") == 0) {
         g_app.screen = SCREEN_OVER;
         g_app.new_best = true;
@@ -484,9 +579,11 @@ int main(int argc, char **argv) {
         TraceLog(LOG_WARNING, "Polices introuvables dans '%s' : police par défaut utilisée", assets);
     }
     audio_init();
+    load_settings();
     if (g_shot_file != NULL) {
         audio_set_muted(true);
     }
+    music_init();
     g_app.screen = SCREEN_MENU;
     g_app.best_score = load_best();
     g_app.hover_slot = -1;
@@ -507,6 +604,7 @@ int main(int argc, char **argv) {
     if (g_app.has_game) {
         game_free(&g_app.game);
     }
+    music_close();
     audio_close();
     ui_unload_fonts();
     CloseWindow();

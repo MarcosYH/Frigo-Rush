@@ -82,7 +82,7 @@ serve: web
 
 shots: $(TARGET)
 	mkdir -p docs
-	for s in menu play xray help over; do (cd docs && ../$(TARGET) --shot $$s.png --scene $$s) || exit 1; done
+	for s in menu play xray help over settings; do (cd docs && ../$(TARGET) --shot $$s.png --scene $$s) || exit 1; done
 
 clean:
 	rm -rf $(BUILD)
