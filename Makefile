@@ -5,7 +5,7 @@
 #   make test       compile et lance les tests unitaires (sans raylib)
 #   make web        compile la version navigateur  -> build/web/index.html
 #   make serve      sert la version web sur http://localhost:8123 (PORT=... pour changer)
-#   make shots      régénère les captures d'écran du README
+#   make shots      régénère les captures d'écran du README et l'aperçu de partage
 #   make gif        enregistre la démo animée du README (nécessite Pillow)
 #   make clean      supprime build/
 
@@ -76,6 +76,7 @@ web: $(RAYLIB_WEB_LIB) $(CORE_SRC) $(APP_SRC) $(HEADERS) web/shell.html
 		$(CORE_SRC) $(APP_SRC) $(RAYLIB_WEB_LIB) -o $(WEB_DIR)/index.html \
 		-s USE_GLFW=3 -s ALLOW_MEMORY_GROWTH=1 -s EXPORTED_RUNTIME_METHODS=ccall \
 		--preload-file assets --shell-file web/shell.html
+	cp docs/preview.png $(WEB_DIR)/preview.png
 
 serve: web
 	@echo "Jeu disponible sur http://localhost:$(PORT)  (Ctrl+C pour arreter)"
@@ -83,7 +84,8 @@ serve: web
 
 shots: $(TARGET)
 	mkdir -p docs
-	for s in menu play xray help over settings; do (cd docs && ../$(TARGET) --shot $$s.png --scene $$s) || exit 1; done
+	for s in menu play xray help over settings tutorial1; do (cd docs && ../$(TARGET) --shot $$s.png --scene $$s) || exit 1; done
+	cd docs && ../$(TARGET) --shot preview.png --scene menu --window 1200x630
 
 gif: $(TARGET)
 	rm -rf $(BUILD)/gif && mkdir -p $(BUILD)/gif
