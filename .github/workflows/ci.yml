@@ -32,11 +32,9 @@ jobs:
         with:
           path: build/web
 
-  # Publie sur GitHub Pages depuis main ou depuis la branche par défaut du dépôt.
+  # Publie sur GitHub Pages, uniquement depuis main.
   deploy:
-    if: >-
-      github.event_name != 'pull_request' &&
-      (github.ref == 'refs/heads/main' || github.ref_name == github.event.repository.default_branch)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: web
     runs-on: ubuntu-latest
     permissions:
