@@ -1,0 +1,21 @@
+# Fichiers de l'examen d'origine : ils restent en local, jamais publiés
+examenAlgo2026.c
+examenAlgo2026.h
+examenAlgo2026_queuetest.c
+examenAlgo2026_tastest.c
+
+# Sorties de compilation
+build/
+*.o
+*.exe
+*.dSYM/
+
+# raylib compilé pour le web (téléchargé par `make web`)
+deps/
+
+# Sauvegarde locale du meilleur score
+*.sav
+
+# Système
+.DS_Store
+.vscode/
