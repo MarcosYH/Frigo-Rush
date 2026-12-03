@@ -18,6 +18,7 @@ typedef struct {
 static Sound g_sounds[SFX_COUNT];
 static bool g_ready = false;
 static bool g_muted = false;
+static float g_sfx_volume = 0.8f;
 
 static float oscillator(WaveShape shape, float phase) {
     switch (shape) {
@@ -88,6 +89,7 @@ void audio_init(void) {
     g_sounds[SFX_EXPIRED]   = synth(expired, 1, 0.20f);
     g_sounds[SFX_LEVEL_UP]  = synth(level, 4, 0.30f);
     g_sounds[SFX_GAME_OVER] = synth(over, 3, 0.32f);
+    audio_set_sfx_volume(g_sfx_volume);
 }
 
 void audio_close(void) {
@@ -108,3 +110,14 @@ void audio_play(Sfx sfx) {
 
 void audio_set_muted(bool muted) { g_muted = muted; }
 bool audio_is_muted(void) { return g_muted; }
+
+void audio_set_sfx_volume(float volume) {
+    int i;
+    g_sfx_volume = fminf(1.0f, fmaxf(0.0f, volume));
+    if (!g_ready) return;
+    for (i = 0; i < SFX_COUNT; i++) {
+        SetSoundVolume(g_sounds[i], g_sfx_volume);
+    }
+}
+
+float audio_sfx_volume(void) { return g_sfx_volume; }

@@ -22,5 +22,7 @@ void audio_close(void);
 void audio_play(Sfx sfx);
 void audio_set_muted(bool muted);
 bool audio_is_muted(void);
+void  audio_set_sfx_volume(float volume);
+float audio_sfx_volume(void);
 
 #endif
