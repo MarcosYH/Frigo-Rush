@@ -6,9 +6,11 @@ Tu tiens le frigo d'un resto : les livraisons arrivent sur un tapis, les clients
 
 **[▶ Jouer en ligne](https://marcosyh.github.io/Frigo-Rush/)**
 
-![Partie en cours](docs/play.png)
+![Démo : une partie, puis la vue « sous le capot »](docs/demo.gif)
 
 ## Comment jouer
+
+La première partie commence par un court tutoriel guidé, au ralenti. Il se relance depuis **Paramètres**.
 
 | Action | Touche |
 | --- | --- |
@@ -65,9 +67,11 @@ src/
     play.c           écran de jeu et vue « sous le capot »
     screens.c        menu, aide, pause, fin de partie
     music.*          musique synthétisée et diffusée en continu
+    tutorial.*       tutoriel guidé de la première partie
     ui.* fx.* icons.* audio.* theme.h
   main.c           boucle principale, entrées, sauvegarde du record
 tests/             tests unitaires (sans raylib, avec ASan/UBSan)
+tools/make_gif.py  assemble la démo animée du README
 web/shell.html     page qui accueille le jeu dans le navigateur
 assets/fonts/      IBM Plex Sans et IBM Plex Mono
 ```
@@ -95,17 +99,22 @@ make web     # produit build/web/index.html
 make serve   # sert le jeu sur http://localhost:8123 (ou make serve PORT=9000)
 ```
 
-### Captures d'écran
+### Captures d'écran et démo
 
 ```sh
-make shots   # régénère les images de docs/
+make shots   # régénère les images de docs/ et l'aperçu de partage (preview.png)
+make gif     # enregistre la démo animée : un bot joue, image par image (nécessite Pillow)
 ```
 
 ## Captures
 
-| Menu | Aide | Paramètres | Fin de partie |
-| --- | --- | --- | --- |
-| ![Menu](docs/menu.png) | ![Aide](docs/help.png) | ![Paramètres](docs/settings.png) | ![Fin de partie](docs/over.png) |
+| Menu | Tutoriel | Partie |
+| --- | --- | --- |
+| ![Menu](docs/menu.png) | ![Tutoriel](docs/tutorial1.png) | ![Partie](docs/play.png) |
+
+| Aide | Paramètres | Fin de partie |
+| --- | --- | --- |
+| ![Aide](docs/help.png) | ![Paramètres](docs/settings.png) | ![Fin de partie](docs/over.png) |
 
 ## Crédits
 
