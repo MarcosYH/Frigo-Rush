@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "raylib.h"
+#include "rlgl.h"
 
 #include "app/app.h"
 #include "app/audio.h"
@@ -341,6 +342,12 @@ static void draw_frame(void) {
 
     BeginDrawing();
     ClearBackground(COL_PAPER);
+    /* Mélange des couleurs classique, mais l'opacité de l'image reste à 1.
+     * Sinon, dans le navigateur, les pixels à moitié couverts (bords du texte)
+     * laissent voir la page derrière le canvas et le petit texte devient blanc. */
+    rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA,
+                              RL_FUNC_ADD, RL_FUNC_ADD);
+    BeginBlendMode(BLEND_CUSTOM_SEPARATE);
     BeginMode2D(g_camera);
     draw_background(&g_app);
     if (game_behind) {
@@ -357,6 +364,7 @@ static void draw_frame(void) {
     }
     fx_draw_alert();
     EndMode2D();
+    EndBlendMode();
     if (g_shot_file != NULL && ++g_shot_frames == 4) {
         TakeScreenshot(g_shot_file);
         g_quit = true;
@@ -390,6 +398,7 @@ static void frame(void) {
     g_app.clock += dt;
     g_over_timer += dt;
     update_camera();
+    ui_set_pixel_scale(g_camera.zoom);
     g_app.mouse = GetScreenToWorld2D(mouse_in_pixels(), g_camera);
 
     handle_keys();

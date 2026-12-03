@@ -16,6 +16,9 @@ typedef enum {
 
 bool    ui_load_fonts(const char *assets_dir);
 void    ui_unload_fonts(void);
+/* Pixels réels par unité virtuelle (zoom de la caméra) : sert à choisir la
+ * police générée à la bonne taille pour que le texte reste net. */
+void    ui_set_pixel_scale(float scale);
 
 void    ui_text(const char *text, float x, float y, float size, Color color, TextStyle style);
 void    ui_text_centered(const char *text, float cx, float y, float size, Color color, TextStyle style);

@@ -5,14 +5,19 @@
 
 #include "app/theme.h"
 
-#define FONT_BASE_SIZE  96
-#define FONT_LARGE_SIZE 192   /* version "affiche" pour les grands titres et chiffres */
-#define LARGE_THRESHOLD 40.0f
-#define FONT_COUNT      4
+#define FONT_COUNT 4
+#define SIZE_COUNT 10
 
-static Font g_fonts[FONT_COUNT];
-static Font g_large[FONT_COUNT];
+/* Chaque police est générée à plusieurs tailles. Pour chaque texte, on prend
+ * celle qui est juste au-dessus de sa taille réelle à l'écran : on ne réduit
+ * jamais une police de plus d'environ 1,3x, donc le texte reste net partout, même
+ * dans le navigateur où les mipmaps ne sont pas toujours disponibles. */
+static const int FONT_SIZES[SIZE_COUNT] = { 12, 14, 16, 20, 24, 32, 48, 64, 96, 192 };
+
+static Font g_fonts[FONT_COUNT][SIZE_COUNT];
+static bool g_owned[FONT_COUNT][SIZE_COUNT];
 static bool g_custom_fonts = false;
+static float g_pixel_scale = 1.0f;
 
 static const char *FONT_FILES[FONT_COUNT] = {
     [TXT_SANS]      = "IBMPlexSans-Medium.ttf",
@@ -27,20 +32,52 @@ static const char *FONT_CHARSET =
     "abcdefghijklmnopqrstuvwxyz{|}~"
     "àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŒÆ×•…’«»°·—–→←";
 
-/* Au-delà de LARGE_THRESHOLD px, on prend la police générée en grand :
- * agrandir une police de 64 px la rendrait floue. */
 static Font font_of(TextStyle style, float size) {
     int k = (int)style >= 0 && style < FONT_COUNT ? (int)style : (int)TXT_SANS;
-    return size > LARGE_THRESHOLD ? g_large[k] : g_fonts[k];
+    float pixels = size * g_pixel_scale;
+    int i;
+    for (i = 0; i < SIZE_COUNT - 1; i++) {
+        if ((float)FONT_SIZES[i] >= pixels) break;
+    }
+    return g_fonts[k][i];
 }
 
+void ui_set_pixel_scale(float scale) {
+    g_pixel_scale = scale > 0.0f ? scale : 1.0f;
+}
+
+/* Comme LoadFontEx, mais l'atlas est envoyé en RGBA : le format "gris + alpha"
+ * utilisé par défaut est mal géré par certains pilotes WebGL (lettres creuses). */
 static Font load_font(const char *path, int size, int *codepoints, int count) {
-    Font f = LoadFontEx(path, size, codepoints, count);
-    if (f.texture.id == 0) {
+    int data_size = 0;
+    unsigned char *data = LoadFileData(path, &data_size);
+    Font f = { 0 };
+    Image atlas;
+
+    if (data == NULL) {
         return GetFontDefault();
     }
+    f.baseSize = size;
+    f.glyphPadding = 4;
+    f.glyphs = LoadFontData(data, data_size, size, codepoints, count, FONT_DEFAULT, &f.glyphCount);
+    UnloadFileData(data);
+    if (f.glyphs == NULL) {
+        return GetFontDefault();
+    }
+    atlas = GenImageFontAtlas(f.glyphs, &f.recs, f.glyphCount, size, f.glyphPadding, 0);
+    ImageFormat(&atlas, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    f.texture = LoadTextureFromImage(atlas);
+    UnloadImage(atlas);
+    if (f.texture.id == 0) {
+        UnloadFont(f);
+        return GetFontDefault();
+    }
+#if !defined(PLATFORM_WEB)
     GenTextureMipmaps(&f.texture);
     SetTextureFilter(f.texture, TEXTURE_FILTER_TRILINEAR);
+#else
+    SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+#endif
     return f;
 }
 
@@ -52,35 +89,37 @@ static float spacing_of(TextStyle style, float size) {
 bool ui_load_fonts(const char *assets_dir) {
     int count = 0;
     int *codepoints = LoadCodepoints(FONT_CHARSET, &count);
-    int i;
+    int i, j;
 
     g_custom_fonts = true;
     for (i = 0; i < FONT_COUNT; i++) {
         char path[512];
         snprintf(path, sizeof(path), "%s/fonts/%s", assets_dir, FONT_FILES[i]);
-        if (!FileExists(path)) {
-            g_fonts[i] = g_large[i] = GetFontDefault();
-            g_custom_fonts = false;
-            continue;
+        for (j = 0; j < SIZE_COUNT; j++) {
+            /* la très grande taille ne sert qu'aux titres et aux chiffres en gras */
+            bool needed = j < SIZE_COUNT - 1 || i == TXT_BOLD || i == TXT_MONO_BOLD;
+            g_owned[i][j] = false;
+            if (!FileExists(path)) {
+                g_fonts[i][j] = GetFontDefault();
+                g_custom_fonts = false;
+            } else if (!needed) {
+                g_fonts[i][j] = g_fonts[i][j - 1];
+            } else {
+                g_fonts[i][j] = load_font(path, FONT_SIZES[j], codepoints, count);
+                g_owned[i][j] = g_fonts[i][j].texture.id != GetFontDefault().texture.id;
+            }
         }
-        g_fonts[i] = load_font(path, FONT_BASE_SIZE, codepoints, count);
-        /* Seuls les styles utilisés en grand ont besoin d'une version "affiche". */
-        g_large[i] = (i == TXT_BOLD || i == TXT_MONO_BOLD)
-                   ? load_font(path, FONT_LARGE_SIZE, codepoints, count) : g_fonts[i];
     }
     UnloadCodepoints(codepoints);
     return g_custom_fonts;
 }
 
 void ui_unload_fonts(void) {
-    int i;
-    Font def = GetFontDefault();
+    int i, j;
     for (i = 0; i < FONT_COUNT; i++) {
-        if (g_large[i].texture.id != g_fonts[i].texture.id && g_large[i].texture.id != def.texture.id) {
-            UnloadFont(g_large[i]);
-        }
-        if (g_fonts[i].texture.id != def.texture.id) {
-            UnloadFont(g_fonts[i]);
+        for (j = 0; j < SIZE_COUNT; j++) {
+            if (g_owned[i][j]) UnloadFont(g_fonts[i][j]);
+            g_owned[i][j] = false;
         }
     }
     g_custom_fonts = false;
