@@ -16,12 +16,19 @@ Tu tiens le frigo d'un resto : les livraisons arrivent sur un tapis, les clients
 | Ranger la caisse en tête du tapis | `Espace` ou clic sur le tapis |
 | Afficher les structures de données en direct | `Tab` |
 | Pause | `P` / `Échap` |
-| Couper le son | `M` |
+| Paramètres (musique, volumes) | `S` |
+| Couper tout le son | `M` |
 
 - L'anneau autour d'un produit se vide avec le temps. Quand il est presque périmé, la case passe en noir. Une fois périmé, le produit part à la poubelle et tu perds de la réputation.
 - Si un client attend trop longtemps, il s'en va.
 - **Bonus anti-gaspi :** si tu as plusieurs fois le même produit, sers celui qui périme le plus tôt.
 - Le niveau monte toutes les 40 secondes. La partie s'arrête quand la réputation tombe à zéro.
+
+## Musique
+
+Quatre morceaux au choix dans **Paramètres** (`S`) : *Service*, *Lo-fi*, *Rush* et *Nuit*, ou aucune musique. Le volume de la musique et celui des effets se règlent séparément, et le choix est retenu d'une partie à l'autre.
+
+Comme les effets sonores, la musique ne vient d'aucun fichier : chaque morceau est décrit par une grille d'accords et des motifs rythmiques (batterie, basse, arpège, nappe), synthétisé au premier lancement en une boucle qui s'enchaîne sans coupure, puis diffusé en continu.
 
 ## Sous le capot
 
@@ -57,6 +64,7 @@ src/
   app/             tout ce qui touche à l'écran et au son (raylib)
     play.c           écran de jeu et vue « sous le capot »
     screens.c        menu, aide, pause, fin de partie
+    music.*          musique synthétisée et diffusée en continu
     ui.* fx.* icons.* audio.* theme.h
   main.c           boucle principale, entrées, sauvegarde du record
 tests/             tests unitaires (sans raylib, avec ASan/UBSan)
@@ -95,12 +103,12 @@ make shots   # régénère les images de docs/
 
 ## Captures
 
-| Menu | Aide | Fin de partie |
-| --- | --- | --- |
-| ![Menu](docs/menu.png) | ![Aide](docs/help.png) | ![Fin de partie](docs/over.png) |
+| Menu | Aide | Paramètres | Fin de partie |
+| --- | --- | --- | --- |
+| ![Menu](docs/menu.png) | ![Aide](docs/help.png) | ![Paramètres](docs/settings.png) | ![Fin de partie](docs/over.png) |
 
 ## Crédits
 
 - [raylib](https://www.raylib.com/) (licence zlib)
 - [IBM Plex](https://github.com/IBM/plex) (SIL Open Font License, voir `assets/fonts/OFL.txt`)
-- Tous les sons sont synthétisés dans le code, et toutes les icônes sont dessinées en formes vectorielles.
+- Musique et sons synthétisés dans le code, icônes dessinées en formes vectorielles : aucun fichier média externe.
